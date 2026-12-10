@@ -13,6 +13,7 @@
 1. **Add a Macedonian voice** - Integrate or document a supported Android TTS voice/engine, select it only when available, and verify pronunciation on an emulator and a physical device.
 2. **Build an in-app rain radar** - Show a timestamped precipitation layer, provide clear source attribution, and handle unavailable or stale radar tiles.
 3. **Add verified safe places** - Find a reliable, maintained source for shelters and hospitals; show distance, opening/access details when available, and distinguish verified listings from general map search results.
+4. **Improve the UI** - Continue refining hierarchy, accessibility, and layout polish across light and dark themes; validate on small and large phone screens.
 
 ## Data-quality follow-ups
 
