@@ -48,6 +48,7 @@ export async function fetchWeather(
   }
 
   const data = (await response.json()) as OpenMeteoResponse;
+  await correctSnowWithModelConsensus(latitude, longitude, data);
   const hourly: ForecastPoint[] = data.hourly.time.map((time, index) => ({
     time,
     temperature: data.hourly.temperature_2m[index] ?? 0,
@@ -69,6 +70,53 @@ export async function fetchWeather(
     uvIndex: data.current.uv_index,
     hourly: hourly.filter((point) => point.time > data.current.time),
   };
+}
+
+// Open-Meteo's default model can call precipitation snow when other models, and the
+// ground, say rain (seen in Kavadarci at about 1 °C). When the default says snow, ask
+// several other models for the same hours and follow the majority on rain vs snow.
+const CONSENSUS_MODELS = ['icon_seamless', 'ecmwf_ifs025', 'gfs_seamless', 'meteofrance_seamless', 'ukmo_seamless'];
+const SNOW_TO_RAIN: Record<number, number> = { 71: 61, 73: 63, 75: 65, 77: 61, 85: 80, 86: 81 };
+const isSnow = (code: number) => code in SNOW_TO_RAIN;
+const isLiquid = (code: number) => (code >= 51 && code <= 67) || (code >= 80 && code <= 82);
+
+async function correctSnowWithModelConsensus(latitude: number, longitude: number, data: OpenMeteoResponse) {
+  const snowHours = data.hourly.weather_code.some(isSnow);
+  if (!isSnow(data.current.weather_code) && !snowHours) return;
+  try {
+    const params = new URLSearchParams({
+      latitude: String(latitude),
+      longitude: String(longitude),
+      hourly: 'weather_code',
+      models: CONSENSUS_MODELS.join(','),
+      timezone: 'auto',
+      forecast_days: '3',
+    });
+    const response = await fetch(`https://api.open-meteo.com/v1/forecast?${params.toString()}`);
+    if (!response.ok) return;
+    const models = (await response.json()) as { hourly: Record<string, (number | null)[]> };
+    const rainWins = (index: number) => {
+      let liquid = 0;
+      let snow = 0;
+      for (const model of CONSENSUS_MODELS) {
+        const code = models.hourly[`weather_code_${model}`]?.[index];
+        if (code == null) continue;
+        if (isLiquid(code)) liquid += 1;
+        else if (isSnow(code)) snow += 1;
+      }
+      return liquid > snow;
+    };
+    data.hourly.weather_code = data.hourly.weather_code.map((code, index) =>
+      isSnow(code) && rainWins(index) ? SNOW_TO_RAIN[code] : code,
+    );
+    if (isSnow(data.current.weather_code)) {
+      const hour = data.current.time.slice(0, 13);
+      const index = data.hourly.time.findIndex((time) => time.slice(0, 13) === hour);
+      if (index >= 0 && rainWins(index)) data.current.weather_code = SNOW_TO_RAIN[data.current.weather_code];
+    }
+  } catch {
+    // Keep the default model's answer if the comparison can't be fetched.
+  }
 }
 
 export function getHazard(
@@ -111,11 +159,13 @@ export function getHazard(
 
 export function weatherLabel(code: number, language: 'en' | 'mk'): string {
   if (code === 0) return language === 'mk' ? 'Сончево' : 'Clear';
-  if (code <= 3) return language === 'mk' ? 'Делумно облачно' : 'Partly cloudy';
+  if (code <= 2) return language === 'mk' ? 'Делумно облачно' : 'Partly cloudy';
+  if (code === 3) return language === 'mk' ? 'Облачно' : 'Cloudy';
   if (code <= 48) return language === 'mk' ? 'Магла' : 'Fog';
   if (code <= 67) return language === 'mk' ? 'Дожд' : 'Rain';
   if (code <= 77) return language === 'mk' ? 'Снег' : 'Snow';
-  if (code <= 82) return language === 'mk' ? 'Пливање дожд' : 'Rain showers';
+  if (code <= 82) return language === 'mk' ? 'Повремен дожд' : 'Rain showers';
+  if (code <= 86) return language === 'mk' ? 'Повремен снег' : 'Snow showers';
   if (code <= 99) return language === 'mk' ? 'Грмотевици' : 'Thunderstorm';
   return language === 'mk' ? 'Непознато' : 'Unknown';
 }
