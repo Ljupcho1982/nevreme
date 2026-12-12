@@ -94,7 +94,7 @@ async function correctSnowWithModelConsensus(latitude: number, longitude: number
     });
     const response = await fetch(`https://api.open-meteo.com/v1/forecast?${params.toString()}`);
     if (!response.ok) return;
-    const models = (await response.json()) as { hourly: Record<string, Array<number | null>> };
+    const models = (await response.json()) as { hourly: Record<string, (number | null)[]> };
     const rainWins = (index: number) => {
       let liquid = 0;
       let snow = 0;
