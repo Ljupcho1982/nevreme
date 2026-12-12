@@ -186,21 +186,25 @@ export default function HomeScreen() {
     }
   }, [language]);
 
+  // Load the saved language before the first weather request, so the place name and
+  // messages use the right language and an older request can't overwrite them.
+  const [prefsReady, setPrefsReady] = useState(false);
   useEffect(() => {
-    AsyncStorage.getItem(LANGUAGE_CACHE).then((saved) => {
-      if (saved === 'en' || saved === 'mk') setLanguage(saved);
-    });
-    AsyncStorage.getItem(THEME_CACHE).then((saved) => {
-      if (saved === 'light' || saved === 'dark') setThemeMode(saved);
-    });
+    Promise.all([AsyncStorage.getItem(LANGUAGE_CACHE), AsyncStorage.getItem(THEME_CACHE)])
+      .then(([savedLanguage, savedTheme]) => {
+        if (savedLanguage === 'en' || savedLanguage === 'mk') setLanguage(savedLanguage);
+        if (savedTheme === 'light' || savedTheme === 'dark') setThemeMode(savedTheme);
+      })
+      .finally(() => setPrefsReady(true));
   }, []);
 
   useEffect(() => {
+    if (!prefsReady) return;
     const timer = setTimeout(() => {
       void loadWeather();
     }, 0);
     return () => clearTimeout(timer);
-  }, [loadWeather]);
+  }, [loadWeather, prefsReady]);
 
   const toggleLanguage = async () => {
     const next = language === 'en' ? 'mk' : 'en';
@@ -266,9 +270,11 @@ export default function HomeScreen() {
 
   const openSafePlace = () => {
     if (!weather) return;
-    const query = language === 'mk' ? 'засолниште болница' : 'shelter hospital';
+    // Google Maps ignores "ll" in the search API and found nothing for "shelter hospital",
+    // so search for hospitals centred on the forecast location instead.
+    const query = language === 'mk' ? 'болница' : 'hospital';
     void Linking.openURL(
-      `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}&ll=${weather.latitude},${weather.longitude}`,
+      `https://www.google.com/maps/search/${encodeURIComponent(query)}/@${weather.latitude},${weather.longitude},14z`,
     );
   };
 
